@@ -147,7 +147,24 @@ public class GodotObjectExtensionsTest
         AssertThat(GodotObjectExtensions.DeepEquals(left, other)).IsFalse();
     }
 
+    [TestCase]
+    public static void DeepEqualsTerminatesWhenAPropertyBuildsANewInstance()
+    {
+        AssertThat(GodotObjectExtensions.DeepEquals(new Turn(1), new Turn(1))).IsTrue();
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { new Turn(1), new Turn(1) }, new[] { new Turn(1), new Turn(1) })).IsTrue();
+        // Flipped is read before Value and leads back to the pair it started from
+        AssertThat(GodotObjectExtensions.DeepEquals(new Turn(1), new Turn(2))).IsFalse();
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { new Turn(1), new Turn(1) }, new[] { new Turn(1), new Turn(2) })).IsFalse();
+    }
+
     private sealed record Pair(int Number, string Text);
+
+    private readonly struct Turn(int value)
+    {
+        public Turn Flipped => new(-Value);
+
+        public int Value { get; } = value;
+    }
 
     private sealed class Link(int value)
     {

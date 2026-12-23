@@ -209,9 +209,14 @@ internal static class GodotObjectExtensions
     }
 
     internal static bool DeepEquals<T>(T? left, T? right, Mode compareMode = Mode.CaseSensitive)
-        => CompareByReflectionInternal(left, right, compareMode, new HashSet<(object Left, object Right)>(new ReferencePairComparer()));
+        => CompareByReflectionInternal(left, right, compareMode, new HashSet<(object Left, object Right)>(new ReferencePairComparer()), []);
 
-    private static bool CompareByReflectionInternal(object? obj1, object? obj2, Mode compareMode, HashSet<(object Left, object Right)> visited)
+    private static bool CompareByReflectionInternal(
+        object? obj1,
+        object? obj2,
+        Mode compareMode,
+        HashSet<(object Left, object Right)> visited,
+        List<(object Left, object Right)> open)
     {
         // Handle null cases
         if (ReferenceEquals(obj1, obj2))
@@ -252,6 +257,30 @@ internal static class GodotObjectExtensions
             return result is bool b && b;
         }
 
+        // A property that builds its value returns a new instance on every read, so the instance check above
+        // never ends it. A pair equal to one still open further up adds nothing to that comparison.
+        if (open.Exists(pair => pair.Left.Equals(obj1) && pair.Right.Equals(obj2)))
+            return true;
+
+        open.Add((obj1, obj2));
+        try
+        {
+            return CompareMembers(obj1, obj2, type1, compareMode, visited, open);
+        }
+        finally
+        {
+            open.RemoveAt(open.Count - 1);
+        }
+    }
+
+    private static bool CompareMembers(
+        object obj1,
+        object obj2,
+        Type type,
+        Mode compareMode,
+        HashSet<(object Left, object Right)> visited,
+        List<(object Left, object Right)> open)
+    {
         // Handle dictionary comparison first
         if (obj1 is IDictionary dict1 && obj2 is IDictionary dict2)
             return DictionaryEquals(dict1, dict2, compareMode);
@@ -261,10 +290,10 @@ internal static class GodotObjectExtensions
 
         // Handle collections
         if (obj1 is IEnumerable enum1 && obj2 is IEnumerable enum2)
-            return CompareEnumerable(enum1, enum2, compareMode, visited);
+            return CompareEnumerable(enum1, enum2, compareMode, visited, open);
 
         // Compare all fields
-        var fields = type1.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+        var fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
             .Where(field =>
                 !field.Name.Equals("NativePtr", StringComparison.Ordinal)
                 && !field.Name.Contains("k__BackingField", StringComparison.Ordinal)
@@ -275,12 +304,12 @@ internal static class GodotObjectExtensions
             var value1 = field.GetValue(obj1);
             var value2 = field.GetValue(obj2);
 
-            if (!CompareByReflectionInternal(value1, value2, compareMode, visited))
+            if (!CompareByReflectionInternal(value1, value2, compareMode, visited, open))
                 return false;
         }
 
         // Compare all properties
-        var properties = type1.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
             .Where(p => p.Name != "NativeInstance");
         foreach (var property in properties)
         {
@@ -292,7 +321,7 @@ internal static class GodotObjectExtensions
                 var value1 = property.GetValue(obj1);
                 var value2 = property.GetValue(obj2);
 
-                if (!CompareByReflectionInternal(value1, value2, compareMode, visited))
+                if (!CompareByReflectionInternal(value1, value2, compareMode, visited, open))
                     return false;
             }
 #pragma warning disable CA1031
@@ -306,7 +335,12 @@ internal static class GodotObjectExtensions
         return true;
     }
 
-    private static bool CompareEnumerable(IEnumerable enum1, IEnumerable enum2, Mode compareMode, HashSet<(object Left, object Right)> visited)
+    private static bool CompareEnumerable(
+        IEnumerable enum1,
+        IEnumerable enum2,
+        Mode compareMode,
+        HashSet<(object Left, object Right)> visited,
+        List<(object Left, object Right)> open)
     {
         var list1 = enum1.Cast<object>().ToList();
         var list2 = enum2.Cast<object>().ToList();
@@ -316,7 +350,7 @@ internal static class GodotObjectExtensions
 
         for (var i = 0; i < list1.Count; i++)
         {
-            if (!CompareByReflectionInternal(list1[i], list2[i], compareMode, visited))
+            if (!CompareByReflectionInternal(list1[i], list2[i], compareMode, visited, open))
                 return false;
         }
 
