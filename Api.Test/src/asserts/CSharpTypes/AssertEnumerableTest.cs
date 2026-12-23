@@ -427,6 +427,32 @@ public class AssertEnumerableTest : AssertEnumerableConditions
                 Tuple("A", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9"),
                 Tuple("B", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9"),
                 Tuple("C", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9"));
+
+    [TestCase]
+    public void ContainsExactlyNothingFailsOnANonEmptyArray()
+    {
+        var current = new[] { 1, 2 };
+
+        AssertThrown(() => AssertArray(current).ContainsExactly()).IsInstanceOf<TestFailedException>();
+        AssertThrown(() => AssertArray(current).ContainsSameExactly()).IsInstanceOf<TestFailedException>();
+        AssertThrown(() => AssertArray(current).ContainsExactlyInAnyOrder()).IsInstanceOf<TestFailedException>();
+        AssertThrown(() => AssertArray(current).ContainsSameExactlyInAnyOrder()).IsInstanceOf<TestFailedException>();
+
+        AssertArray(Array.Empty<int>()).ContainsExactly().ContainsExactlyInAnyOrder();
+    }
+
+    [TestCase]
+    public void ContainsExactlyInAnyOrderCountsRepeats()
+    {
+        AssertThrown(() => AssertArray(new[] { 1, 1, 2 }).ContainsExactlyInAnyOrder(1, 2, 2))
+            .IsInstanceOf<TestFailedException>();
+        AssertThrown(() => AssertArray(new[] { 1, 2 }).ContainsExactlyInAnyOrder(1, 2, 2))
+            .IsInstanceOf<TestFailedException>();
+        AssertThrown(() => AssertArray(new[] { 1, 2, 2 }).ContainsExactlyInAnyOrder(1, 2))
+            .IsInstanceOf<TestFailedException>();
+
+        AssertArray(new[] { 2, 1, 2 }).ContainsExactlyInAnyOrder(1, 2, 2);
+    }
 }
 
 // ReSharper disable once PartialTypeWithSinglePart

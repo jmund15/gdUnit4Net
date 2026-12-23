@@ -248,10 +248,6 @@ public sealed class EnumerableAssert<TValue> : AssertBase<IEnumerable<TValue?>, 
     {
         var expectedList = expected.ToList();
 
-        // we test for contains nothing
-        if (expectedList.Count == 0)
-            return this!;
-
         var diff = DiffArrayExactly(Current, expectedList, referenceEquals);
         var notExpected = diff.NotExpected;
         var notFound = diff.NotFound;
@@ -263,10 +259,6 @@ public sealed class EnumerableAssert<TValue> : AssertBase<IEnumerable<TValue?>, 
     private EnumerableAssert<TValue?> CheckContainsExactlyInAnyOrder(IEnumerable<TValue?> expected, bool referenceEquals)
     {
         var expectedList = expected.ToList();
-
-        // we test for contains nothing
-        if (expectedList.Count == 0)
-            return this!;
 
         var diff = DiffArrayAnyOrder(Current, expectedList, referenceEquals);
         var notExpected = diff.NotExpected;
@@ -303,12 +295,19 @@ public sealed class EnumerableAssert<TValue> : AssertBase<IEnumerable<TValue?>, 
         bool referenceEquals = false)
     {
         var ll = current?.ToArray() ?? [];
-        var rr = expected?.ToArray() ?? [];
+        var notFound = expected?.ToList() ?? [];
+        var notExpected = new List<TValue?>();
 
-        var notExpected = ll.Where(left =>
-            !rr.Any(e => referenceEquals ? left.IsSame<TValue, EnumerableAssert<TValue?>>(e) : left.IsEquals(e))).ToList();
-        var notFound = rr.Where(right =>
-            !ll.Any(e => referenceEquals ? right.IsSame<TValue, EnumerableAssert<TValue?>>(e) : right.IsEquals(e))).ToList();
+        // each expected element matches one current element, so repeats are counted
+        foreach (var left in ll)
+        {
+            var match = notFound.FindIndex(right =>
+                referenceEquals ? left.IsSame<TValue, EnumerableAssert<TValue?>>(right) : left.IsEquals(right));
+            if (match < 0)
+                notExpected.Add(left);
+            else
+                notFound.RemoveAt(match);
+        }
 
         return new ArrayDiff
         {

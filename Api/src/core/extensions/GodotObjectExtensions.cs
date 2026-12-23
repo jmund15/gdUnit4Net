@@ -6,6 +6,7 @@ namespace GdUnit4.Core.Extensions;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Godot;
 using Godot.Collections;
@@ -208,9 +209,9 @@ internal static class GodotObjectExtensions
     }
 
     internal static bool DeepEquals<T>(T? left, T? right, Mode compareMode = Mode.CaseSensitive)
-        => CompareByReflectionInternal(left, right, compareMode, []);
+        => CompareByReflectionInternal(left, right, compareMode, new HashSet<(object Left, object Right)>(new ReferencePairComparer()));
 
-    private static bool CompareByReflectionInternal(object? obj1, object? obj2, Mode compareMode, HashSet<object> visited)
+    private static bool CompareByReflectionInternal(object? obj1, object? obj2, Mode compareMode, HashSet<(object Left, object Right)> visited)
     {
         // Handle null cases
         if (ReferenceEquals(obj1, obj2))
@@ -218,11 +219,10 @@ internal static class GodotObjectExtensions
         if (obj1 == null || obj2 == null)
             return false;
 
-        // Prevent infinite recursion
-        if (visited.Contains(obj1))
+        // Prevent infinite recursion. Only the same two instances count as already compared:
+        // an equal value seen earlier on the left says nothing about what it now stands against.
+        if (!visited.Add((obj1, obj2)))
             return true;
-
-        _ = visited.Add(obj1);
 
         // ReSharper disable once NullableWarningSuppressionIsUsed
         if (obj1 is Variant)
@@ -306,7 +306,7 @@ internal static class GodotObjectExtensions
         return true;
     }
 
-    private static bool CompareEnumerable(IEnumerable enum1, IEnumerable enum2, Mode compareMode, HashSet<object> visited)
+    private static bool CompareEnumerable(IEnumerable enum1, IEnumerable enum2, Mode compareMode, HashSet<(object Left, object Right)> visited)
     {
         var list1 = enum1.Cast<object>().ToList();
         var list2 = enum2.Cast<object>().ToList();
@@ -341,4 +341,13 @@ internal static class GodotObjectExtensions
         => obj.GetType()
             .GetInterfaces()
             .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+
+    private sealed class ReferencePairComparer : IEqualityComparer<(object Left, object Right)>
+    {
+        public bool Equals((object Left, object Right) x, (object Left, object Right) y)
+            => ReferenceEquals(x.Left, y.Left) && ReferenceEquals(x.Right, y.Right);
+
+        public int GetHashCode((object Left, object Right) obj)
+            => HashCode.Combine(RuntimeHelpers.GetHashCode(obj.Left), RuntimeHelpers.GetHashCode(obj.Right));
+    }
 }

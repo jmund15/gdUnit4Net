@@ -110,6 +110,51 @@ public class GodotObjectExtensionsTest
         // difference on itemC
         AssertThat(GodotObjectExtensions.DeepEquals(items1, items4)).IsFalse();
     }
+
+    [TestCase]
+    public static void DeepEqualsComparesARepeatedValueAgain()
+    {
+        // each right side differs only where the left side repeats an earlier value
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { 1f, 1f }, new[] { 1f, 2f })).IsFalse();
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { true, true }, new[] { true, false })).IsFalse();
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { "a", "a" }, new[] { "a", "b" })).IsFalse();
+        AssertThat(GodotObjectExtensions.DeepEquals(
+            new[] { "a", "b", "c", "d", "a", "b", "c", "d" },
+            new[] { "a", "b", "c", "d", "e", "f", "g", "h" })).IsFalse();
+        AssertThat(GodotObjectExtensions.DeepEquals(
+            new[] { new Pair(1, "x"), new Pair(1, "x") },
+            new[] { new Pair(1, "x"), new Pair(2, "x") })).IsFalse();
+    }
+
+    [TestCase]
+    public static void DeepEqualsOnEqualArraysWithRepeats()
+    {
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { 1f, 1f, 2f }, new[] { 1f, 1f, 2f })).IsTrue();
+        AssertThat(GodotObjectExtensions.DeepEquals(new[] { "a", "a" }, new[] { "a", "a" })).IsTrue();
+    }
+
+    [TestCase]
+    public static void DeepEqualsTerminatesOnACyclicGraph()
+    {
+        var left = new Link(1);
+        left.Next = left;
+        var same = new Link(1);
+        same.Next = same;
+        var other = new Link(2);
+        other.Next = other;
+
+        AssertThat(GodotObjectExtensions.DeepEquals(left, same)).IsTrue();
+        AssertThat(GodotObjectExtensions.DeepEquals(left, other)).IsFalse();
+    }
+
+    private sealed record Pair(int Number, string Text);
+
+    private sealed class Link(int value)
+    {
+        public int Value { get; } = value;
+
+        public Link? Next { get; set; }
+    }
 }
 
 public partial class Item : RefCounted
