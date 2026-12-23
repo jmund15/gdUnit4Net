@@ -56,15 +56,18 @@ internal sealed class WindowsStdOutHook : IStdOutHook
         if (!SetStdHandle(STD_OUTPUT_HANDLE, pipeWriteHandle.DangerousGetHandle()))
             throw new InvalidOperationException("Failed to redirect stdout to pipe.");
         stdOutHook.StartCapture();
-        readThread = new Thread(ReadPipeOutput);
+
+        // One reader serves every capture and ends when Dispose closes the write end. It is never interrupted: an
+        // interrupt that lands while it waits for the console lock is an unhandled ArgumentNullException on .NET 10.
+        if (readThread != null)
+            return;
+        readThread = new Thread(ReadPipeOutput) { IsBackground = true };
         readThread.Start();
     }
 
     public void StopCapture()
     {
         stdOutHook.StopCapture();
-        readThread?.Interrupt();
-        readThread = null;
 
         // Restore original stdout
         _ = SetStdHandle(STD_OUTPUT_HANDLE, originalStdOutHandle);
@@ -82,10 +85,11 @@ internal sealed class WindowsStdOutHook : IStdOutHook
         {
             if (disposing)
             {
-                // Dispose of managed resources
-                stdOutHook.Dispose();
-                pipeReadHandle.Dispose();
+                // Dispose of managed resources, the write end first: that ends the reader
                 pipeWriteHandle.Dispose();
+                _ = readThread?.Join(1000);
+                pipeReadHandle.Dispose();
+                stdOutHook.Dispose();
             }
 
             // Dispose unmanaged resources
@@ -104,37 +108,30 @@ internal sealed class WindowsStdOutHook : IStdOutHook
         var buffer = new byte[4096];
         var overlapped = new Overlapped { HEvent = readEvent };
 
-        try
+        while (true)
         {
-            while (true)
+            if (ReadFile(pipeReadHandle, buffer, (uint)buffer.Length, out var bytesRead, ref overlapped))
+                ProcessReadData(buffer, bytesRead);
+            else
             {
-                if (ReadFile(pipeReadHandle, buffer, (uint)buffer.Length, out var bytesRead, ref overlapped))
-                    ProcessReadData(buffer, bytesRead);
-                else
-                {
-                    var error = Marshal.GetLastWin32Error();
+                var error = Marshal.GetLastWin32Error();
 
-                    // ERROR_IO_PENDING
-                    if (error == 997)
+                // ERROR_IO_PENDING
+                if (error == 997)
+                {
+                    // WAIT_OBJECT_0
+                    if (WaitForSingleObject(readEvent, 100) == 0)
                     {
-                        // WAIT_OBJECT_0
-                        if (WaitForSingleObject(readEvent, 100) == 0)
-                        {
-                            if (GetOverlappedResult(pipeReadHandle, ref overlapped, out bytesRead, false))
-                                ProcessReadData(buffer, bytesRead);
-                        }
-                    }
-                    else
-                    {
-                        // Handle other errors
-                        break;
+                        if (GetOverlappedResult(pipeReadHandle, ref overlapped, out bytesRead, false))
+                            ProcessReadData(buffer, bytesRead);
                     }
                 }
+                else
+                {
+                    // Handle other errors
+                    break;
+                }
             }
-        }
-        catch (ThreadInterruptedException)
-        {
-            // Normal exit via StopCapture
         }
     }
 

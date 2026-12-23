@@ -34,10 +34,23 @@ internal sealed class StdOutConsoleHook : IStdOutHook
 
         public override Encoding Encoding => Encoding.UTF8;
 
-        public override void Write(char value) => capturedOutput.Append(value);
+        // The hook's reader thread writes while the test thread reads or clears.
+        public override void Write(char value)
+        {
+            lock (capturedOutput)
+                _ = capturedOutput.Append(value);
+        }
 
-        public string GetCapturedOutput() => capturedOutput.ToString();
+        public string GetCapturedOutput()
+        {
+            lock (capturedOutput)
+                return capturedOutput.ToString();
+        }
 
-        public void Clear() => capturedOutput.Clear();
+        public void Clear()
+        {
+            lock (capturedOutput)
+                _ = capturedOutput.Clear();
+        }
     }
 }
