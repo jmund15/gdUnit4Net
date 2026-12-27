@@ -190,10 +190,10 @@ internal static class TestCaseDiscoverer
         var typeCategories = GetCategories(type);
         var typeTraits = GetTraits(type);
 
+        // One thread: a parallel query per suite sorts through a barrier that waits for every worker, so an assembly with
+        // thousands of suites stalled here for over a minute on a busy machine and used only seconds of CPU.
         var testCases = type.Methods
             .Where(m => m.CustomAttributes.Any(IsAttribute<TestCaseAttribute>))
-            .ToList()
-            .AsParallel()
             .SelectMany(mi => DiscoverTestCasesFromMethod(mi, testAssembly, requireEngineMode, type.FullName, typeCategories, typeTraits))
             .OrderBy(test => $"{test.ManagedMethod}:{test.AttributeIndex}")
             .ToImmutableList();
